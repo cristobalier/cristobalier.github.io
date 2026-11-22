@@ -1,5 +1,5 @@
 /* Dexter · ajustes de disponibilidad
-   Cargar DESPUÉS de disponibilidad.js y datos/pokedex.js. Sirve para corregir juegos sin editar la lista grande.
+   Cargar DESPUÉS de datos/disponibilidad.js, datos/gigamax.js y datos/pokedex.js. Sirve para corregir juegos sin editar la lista grande.
    Solo AGREGA juegos a cada Pokémon, nunca borra nada.
    Índices: 0 Rojo/Azul · 1 Amarillo · 2 Oro/Plata · 3 Cristal · 4 Rubí/Zafiro · 5 Esmeralda · 6 RF/VH
             7 Diamante/Perla · 8 Platino · 9 HG/SS · 10 Negro/Blanco · 11 N2/B2 · 12 X/Y · 13 ROZA
@@ -377,7 +377,7 @@
     Melmetal: [17], // se transfiere desde HOME y puede recibir el Factor Gigamax
   };
   for (const n in EXTRA) EXTRA[n].forEach((i) => add(n, i));
-  /* Gigamax que faltaban en disponibilidad.js */
+  /* Gigamax que faltaban en datos/gigamax.js */
   D.GMAX = D.GMAX || [];
   ["Melmetal"].forEach((n) => {
     if (!D.GMAX.includes(n)) D.GMAX.push(n);

@@ -158,6 +158,11 @@ select {
   color: #fff;
   border-color: var(--ac);
 }
+/* Botón pequeño (ej: "Más" en los filtros) */
+.opts button.mini {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+}
 
 /* Cuenta de Google */
 .acct {

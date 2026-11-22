@@ -1,0 +1,38 @@
+/* Dexter · especies con Gigamax (Gigantamax)
+   Cargar ANTES de datos/ajustes.js. D.GMAX: se marca con un botón en la ficha, como Mega o Alfa. */
+(function (D) {
+  D.GMAX = [
+    "Venusaur",
+    "Charizard",
+    "Blastoise",
+    "Butterfree",
+    "Pikachu",
+    "Meowth",
+    "Machamp",
+    "Gengar",
+    "Kingler",
+    "Lapras",
+    "Eevee",
+    "Snorlax",
+    "Garbodor",
+    "Melmetal",
+    "Rillaboom",
+    "Cinderace",
+    "Inteleon",
+    "Corviknight",
+    "Orbeetle",
+    "Drednaw",
+    "Coalossal",
+    "Flapple",
+    "Appletun",
+    "Sandaconda",
+    "Toxtricity",
+    "Centiskorch",
+    "Hatterene",
+    "Grimmsnarl",
+    "Alcremie",
+    "Copperajah",
+    "Duraludon",
+    "Urshifu",
+  ];
+})(window.DATA);

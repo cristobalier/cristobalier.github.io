@@ -1,5 +1,5 @@
 /* Dexter · Pokédex de cada juego
-   Cargar DESPUÉS de disponibilidad.js y ANTES de ajustes.js.
+   Cargar DESPUÉS de datos/disponibilidad.js y ANTES de ajustes.js.
    D.GDEX[juego] = [[nombre de la Pokédex, 'especies en el orden del juego', número del primero (si no es 1)], ...]
    Los nombres van en el formato de PokéAPI (minúsculas y guiones). Fuente: pokeapi.co/api/v2/pokedex/N
    Teselia empieza en #000 (Victini). */

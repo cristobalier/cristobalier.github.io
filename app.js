@@ -881,6 +881,7 @@ function App() {
   const [ft, setFt] = useState([]);
   const [fo, setFo] = useState(false);
   const [fx, setFx] = useState(false);
+  const [fmas, setFmas] = useState(false);
   /* Los controles se esconden al bajar por la lista y vuelven apenas subes un poco (o al tocar arriba) */
   const [hide, setHide] = useState(false);
   useEffect(() => {
@@ -898,12 +899,25 @@ function App() {
     return () => window.removeEventListener("scroll", on);
   }, []);
   const [user, setUser] = useState(null);
+  /* Sincronización con la nube: lo que llega de otro dispositivo se aplica aquí (incluidas las
+     liberaciones) y no se vuelve a subir; solo tus propios cambios se guardan (ver sync.js) */
+  const dataRef = useRef(data),
+    deNube = useRef(false),
+    primera = useRef(true);
+  dataRef.current = data;
   useEffect(
     () =>
       window.Sync &&
-      Sync.onUser((u, remote) => {
-        setUser(u);
-        if (u) setData((d) => merge(d, remote || {}));
+      Sync.connect({
+        user: setUser,
+        get: () => dataRef.current,
+        merge,
+        apply: (d) => {
+          const r = {};
+          for (const k in d) r[k] = { ...blank, ...d[k] };
+          deNube.current = true;
+          setData(r);
+        },
       }),
     [],
   );
@@ -911,6 +925,14 @@ function App() {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
     } catch (e) {}
+    if (primera.current) {
+      primera.current = false;
+      return;
+    }
+    if (deNube.current) {
+      deNube.current = false;
+      return;
+    }
     window.Sync && Sync.save(data);
   }, [data]);
   useEffect(() => {
@@ -918,6 +940,7 @@ function App() {
       localStorage.setItem(PKEY, JSON.stringify(pr));
     } catch (e) {}
   }, [pr]);
+  const medidas = /^[hw][ud]$/.test(pr.po);
   const gs = (arr) => [...arr].sort(GSORT[pr.go] || GSORT.new);
   const upd = (n, fn) =>
     setData((d) => {
@@ -1046,7 +1069,7 @@ function App() {
       ...groups.filter((g) => !g.extra).reverse(),
       ...groups.filter((g) => g.extra),
     ];
-  if (/^[hw][ud]$/.test(pr.po)) {
+  if (medidas) {
     const k = pr.po[0] === "h" ? 0 : 1,
       s = pr.po[1] === "u" ? 1 : -1,
       seen = new Set();
@@ -1297,10 +1320,11 @@ function App() {
                 <option value="num">Pokémon: nº ascendente</option>
                 <option value="desc">Pokémon: nº descendente</option>
                 <option value="az">Pokémon: A → Z</option>
-                <option value="hu">Pokémon: altura ↑</option>
-                <option value="hd">Pokémon: altura ↓</option>
-                <option value="wu">Pokémon: peso ↑</option>
-                <option value="wd">Pokémon: peso ↓</option>
+                ${medidas
+                  ? html`<option value=${pr.po} disabled>
+                      Pokémon: por medidas (en Más)
+                    </option>`
+                  : null}
               </select>
             </div>
             <div class="opts">
@@ -1320,6 +1344,13 @@ function App() {
               >
                 Tipos${ft.length ? " · " + ft.join("/") : ""}
               </button>
+              <button
+                class=${"mini" + (fmas || medidas ? " on" : "")}
+                aria-expanded=${fmas}
+                onClick=${() => setFmas(!fmas)}
+              >
+                Más ${fmas ? "▴" : "▾"}
+              </button>
               ${fc || ft.length
                 ? html`<button
                     onClick=${() => {
@@ -1331,6 +1362,22 @@ function App() {
                   </button>`
                 : null}
             </div>
+            ${fmas || medidas
+              ? html`<div class="opts">
+                  <select
+                    aria-label="Ordenar por altura o peso"
+                    class=${medidas ? "on" : ""}
+                    value=${medidas ? pr.po : ""}
+                    onChange=${(e) => sp("po", e.target.value || "num")}
+                  >
+                    <option value="">Altura / peso: sin ordenar</option>
+                    <option value="hu">Altura ↑ (más bajos primero)</option>
+                    <option value="hd">Altura ↓ (más altos primero)</option>
+                    <option value="wu">Peso ↑ (más livianos primero)</option>
+                    <option value="wd">Peso ↓ (más pesados primero)</option>
+                  </select>
+                </div>`
+              : null}
             ${fo
               ? html`<div class="chips tp">
                   ${TYPES.map(
