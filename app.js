@@ -1,5 +1,5 @@
 /* Dexter · lógica de la app (React + htm, sin compilar)
-   Cargar al final, después de los datos, de sync.js y de celebrar.js. */
+   Cargar al final, después de los datos, de sync.js, celebrar.js, go.js y objetos.js. */
 const { useState, useEffect, useDeferredValue, useMemo, useRef } = React;
 const html = htm.bind(React.createElement);
 /* Reproduce una animación CSS sobre un elemento, aunque se toque varias veces seguidas */
@@ -38,7 +38,10 @@ const Estrellas = (sp) => {
 const { REGIONS, GAMES, AV, REGIONAL, VARIANTS } = window.DATA;
 const GMAX = new Set(window.DATA.GMAX || []);
 const KEY = "dexter.v1",
-  PKEY = "dexter.prefs";
+  PKEY = "dexter.prefs",
+  GKEY = "dexter.go", // Pokémon GO (aparte de la Living Dex)
+  IKEY = "dexter.items", // ItemDex
+  SKEY = "dexter.sec"; // sección abierta
 const META = window.DATA.META || {};
 const M = (x) => META[x.k] || META[x.b];
 const CATS = [
@@ -98,6 +101,31 @@ const load = () => {
   } catch (e) {
     return {};
   }
+};
+const loadMap = (k) => {
+  try {
+    return JSON.parse(localStorage.getItem(k)) || {};
+  } catch (e) {
+    return {};
+  }
+};
+/* Lo de Pokémon GO y la ItemDex viaja a la nube junto con la Living Dex, en el mismo documento, con
+   las claves marcadas "go:" e "it:" para que nunca se mezclen. Aquí se juntan y se separan. */
+const compose = (d, g, i) => {
+  const r = { ...d };
+  for (const k in g) r["go:" + k] = g[k];
+  for (const k in i) r["it:" + k] = i[k];
+  return r;
+};
+const splitAll = (all) => {
+  const d = {},
+    g = {},
+    i = {};
+  for (const k in all)
+    if (k.startsWith("go:")) g[k.slice(3)] = all[k];
+    else if (k.startsWith("it:")) i[k.slice(3)] = all[k];
+    else d[k] = all[k];
+  return [d, g, i];
 };
 /* Preferencias: vw = vista ('reg' Pokédex regionales, 'game' Pokédex del juego, 'esp' dex especiales), gm = juego que estás jugando,
    fm = qué mostrar ('' todos, 'all' solo los que faltan, 'shiny' los que faltan en shiny), ox = mostrar "Fuera de la Pokédex", sd = dex especial elegida */
@@ -160,6 +188,11 @@ const isEmpty = (x) =>
 const merge = (a, b) => {
   const r = { ...a };
   for (const k in b) {
+    if (/^(go|it):/.test(k)) {
+      r[k] = { ...a[k], ...b[k] };
+      for (const f in r[k]) r[k][f] = !!((a[k] && a[k][f]) || b[k][f]);
+      continue;
+    }
     const x = a[k],
       y = { ...blank, ...b[k] };
     if (!x) {
@@ -220,6 +253,12 @@ const ENTRIES = REGIONS.map((r) => {
   return out;
 });
 const label = (x, forms) => (forms && x.def ? x.b + " (" + x.def + ")" : x.k);
+/* Pokémon GO: las especies por región (suman al total) y las formas regionales (aparte) */
+const GO_GROUPS = ENTRIES.map((es, i) => ({
+  name: REGIONS[i].name,
+  list: es.filter((x) => !x.f),
+}));
+const GO_FORMS = ENTRIES.flatMap((es) => es.filter((x) => x.reg));
 /* Marcas especiales y en qué Pokémon se pueden obtener */
 /* Ícono shiny: dos destellos de cuatro puntas, como en los juegos */
 const Shiny = () =>
@@ -863,6 +902,16 @@ function App() {
   const [bm, setBm] = useState([]);
   const [msg, setMsg] = useState("");
   const [data, setData] = useState(load);
+  const [go, setGo] = useState(() => loadMap(GKEY));
+  const [items, setItems] = useState(() => loadMap(IKEY));
+  const [sec, setSec] = useState(() => {
+    try {
+      const v = localStorage.getItem(SKEY);
+      return v === "go" || v === "obj" ? v : "dex";
+    } catch (e) {
+      return "dex";
+    }
+  });
   /* Marca si el último cambio lo hiciste tú (y no la sincronización con la nube) */
   const yo = useRef(false);
   const [q, setQ] = useState("");
@@ -900,23 +949,31 @@ function App() {
   }, []);
   const [user, setUser] = useState(null);
   /* Sincronización con la nube: lo que llega de otro dispositivo se aplica aquí (incluidas las
-     liberaciones) y no se vuelve a subir; solo tus propios cambios se guardan (ver sync.js) */
+     liberaciones) y no se vuelve a subir; solo tus propios cambios se guardan (ver sync.js).
+     Viajan juntas la Living Dex, Pokémon GO y la ItemDex, pero cada una se guarda por separado. */
   const dataRef = useRef(data),
+    goRef = useRef(go),
+    itRef = useRef(items),
     deNube = useRef(false),
     primera = useRef(true);
   dataRef.current = data;
+  goRef.current = go;
+  itRef.current = items;
   useEffect(
     () =>
       window.Sync &&
       Sync.connect({
         user: setUser,
-        get: () => dataRef.current,
+        get: () => compose(dataRef.current, goRef.current, itRef.current),
         merge,
-        apply: (d) => {
-          const r = {};
+        apply: (all) => {
+          const [d, g, i] = splitAll(all),
+            r = {};
           for (const k in d) r[k] = { ...blank, ...d[k] };
           deNube.current = true;
           setData(r);
+          setGo(g);
+          setItems(i);
         },
       }),
     [],
@@ -924,6 +981,8 @@ function App() {
   useEffect(() => {
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
+      localStorage.setItem(GKEY, JSON.stringify(go));
+      localStorage.setItem(IKEY, JSON.stringify(items));
     } catch (e) {}
     if (primera.current) {
       primera.current = false;
@@ -933,8 +992,8 @@ function App() {
       deNube.current = false;
       return;
     }
-    window.Sync && Sync.save(data);
-  }, [data]);
+    window.Sync && Sync.save(compose(data, go, items));
+  }, [data, go, items]);
   useEffect(() => {
     try {
       localStorage.setItem(PKEY, JSON.stringify(pr));
@@ -1205,17 +1264,79 @@ function App() {
     );
   };
 
+  /* Cabecera común: título, cuenta y selector de sección (Pokédex / Pokémon GO / Objetos) */
+  const chooseSec = (k) => {
+    setSec(k);
+    try {
+      localStorage.setItem(SKEY, k);
+    } catch (e) {}
+    window.scrollTo(0, 0);
+  };
+  const chrome = html`<${React.Fragment}>
+    <h1>Dexter</h1>
+    <div class="acct">
+      ${user
+        ? html`<span>☁︎ Guardado en ${user.email}</span
+            ><button onClick=${() => Sync.signOut()}>Cerrar sesión</button>`
+        : html`<button onClick=${() => window.Sync && Sync.signIn()}>
+            Iniciar sesión con Google para no perder tu progreso
+          </button>`}
+    </div>
+    <div class="opts sec">
+      ${[
+        ["dex", "Pokédex"],
+        ["go", "Pokémon GO"],
+        ["obj", "Objetos"],
+      ].map(
+        ([k, t]) =>
+          html`<button
+            key=${k}
+            class=${sec === k ? "on" : ""}
+            onClick=${() => chooseSec(k)}
+          >
+            ${t}
+          </button>`,
+      )}
+    </div>
+  </${React.Fragment}>`;
+  const UI = window.UI || {};
+  if (sec === "go" && UI.GoDex)
+    return html`<div>
+      <${UI.GoDex}
+        groups=${GO_GROUPS}
+        forms=${GO_FORMS}
+        go=${go}
+        setGo=${setGo}
+        num=${NUM}
+        Sprite=${Sprite}
+        sprite=${(x, e) => urls([x.s], e)}
+        Shiny=${Shiny}
+        anim=${Animar}
+        chrome=${chrome}
+        hide=${hide}
+        norm=${norm}
+      />
+      <${Footer} />
+      <div style=${{ height: 30 }}></div>
+    </div>`;
+  if (sec === "obj" && UI.ItemDex)
+    return html`<div>
+      <${UI.ItemDex}
+        cats=${window.DATA.ITEMS || []}
+        items=${items}
+        setItems=${setItems}
+        chrome=${chrome}
+        hide=${hide}
+        norm=${norm}
+        anim=${Animar}
+      />
+      <${Footer} />
+      <div style=${{ height: 30 }}></div>
+    </div>`;
+
   return html`<div>
     <header class=${hide && !fx ? "hide" : ""}>
-      <h1>Dexter</h1>
-      <div class="acct">
-        ${user
-          ? html`<span>☁︎ Guardado en ${user.email}</span
-              ><button onClick=${() => Sync.signOut()}>Cerrar sesión</button>`
-          : html`<button onClick=${() => window.Sync && Sync.signIn()}>
-              Iniciar sesión con Google para no perder tu progreso
-            </button>`}
-      </div>
+      ${chrome}
       <div class="top">
         <span
           >${esp
