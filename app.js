@@ -1017,6 +1017,28 @@ function App() {
       delete r[n];
       return r;
     });
+  /* Marcas que se pueden poner directo desde la fila: las mismas reglas que en la ficha.
+     [campo guardado, etiqueta]. Las especies con dos Megas muestran cada una por separado. */
+  const marcasDe = (x, e) => {
+    const out = [],
+      mo = x.form.mega && MEGA2[x.b];
+    MARKS.forEach(([k, lab]) => {
+      if (k === "mega" && mo) {
+        if (canIn(x, k, gm) || mo.some(([m]) => e[m]))
+          mo.forEach(([m, t]) => out.push([m, "M " + t]));
+      } else if (canIn(x, k, gm) || e[k]) out.push([k, lab]);
+    });
+    return out;
+  };
+  const marcar = (ev, x, k) => {
+    const mo = x.form.mega && MEGA2[x.b];
+    if (k === "shiny" && !(data[x.k] && data[x.k].shiny))
+      Estrellas(ev.currentTarget.closest(".row").querySelector(".sp"));
+    upd(x.k, (y) => {
+      y[k] = !y[k];
+      if (mo && mo.some(([m]) => m === k)) y.mega = mo.some(([m]) => y[m]);
+    });
+  };
   const av = (x) => [...x.av];
   const inG = (x) => !gm || x.av.has(gm);
   const own = (n) =>
@@ -1526,8 +1548,9 @@ function App() {
           </div>`
         : gm
           ? html`<div class="hint">
-              Toca un Pokémon para marcarlo en este juego; toca su imagen para
-              ver el detalle.
+              Toca un Pokémon para marcarlo en este juego; con los botones de
+              abajo marcas shiny, mega y más; toca su imagen para ver el
+              detalle.
             </div>`
           : null}
       <input
@@ -1651,6 +1674,19 @@ function App() {
                         e = data[n],
                         o = own(n),
                         on = sm ? pk[n] : o;
+                      /* Los que ya tienes (o tienen alguna marca) muestran sus botones de marca;
+                         en la selección múltiple no, ahí cada toque elige */
+                      const e0 = e || blank,
+                        conMarca =
+                          !!e &&
+                          (e.shiny ||
+                            e.alpha ||
+                            e.mega ||
+                            e.gmax ||
+                            e.primal ||
+                            MKEYS.some((m) => e[m])),
+                        mc = !sm && (o || conMarca) ? marcasDe(x, e0) : [],
+                        et = mc.length ? null : e;
                       return html`<div
                         class=${"row" + (pk[n] ? " pk" : "")}
                         key=${n}
@@ -1679,17 +1715,34 @@ function App() {
                             ? html`<small>${fmtM(x)}</small>`
                             : null}${e && e.games.length
                             ? html`<small>${gs(e.games).join(", ")}</small>`
+                            : null}${mc.length
+                            ? html`<div
+                                class="gom"
+                                onClick=${(ev) => ev.stopPropagation()}
+                              >
+                                ${mc.map(
+                                  ([k, lab]) =>
+                                    html`<button
+                                      key=${k}
+                                      class=${e0[k] ? "on" : ""}
+                                      aria-pressed=${!!e0[k]}
+                                      onClick=${(ev) => marcar(ev, x, k)}
+                                    >
+                                      ${lab}
+                                    </button>`,
+                                )}
+                              </div>`
                             : null}
                         </div>
-                        ${e && e.shiny
+                        ${et && et.shiny
                           ? html`<span class="tg y"><${Shiny} /></span>`
-                          : null}${e && e.alpha
+                          : null}${et && et.alpha
                           ? html`<span class="tg p">α</span>`
-                          : null}${e && e.mega
+                          : null}${et && et.mega
                           ? html`<span class="tg o">M</span>`
-                          : null}${e && e.gmax
+                          : null}${et && et.gmax
                           ? html`<span class="tg r">G</span>`
-                          : null}${e && e.primal
+                          : null}${et && et.primal
                           ? html`<span class="tg o">Ω</span>`
                           : null}
                         <span class=${"ck" + (on ? " on" : "")}
