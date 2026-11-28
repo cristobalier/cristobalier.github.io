@@ -710,3 +710,48 @@ h2 .ox {
   height: 12px;
   fill: currentColor;
 }
+
+/* Exportar PDF */
+.top .pdfb {
+  margin-left: 8px;
+  padding: 2px 9px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ln);
+  background: var(--card);
+  color: var(--mu);
+}
+.exh {
+  margin: 0 0 6px;
+  text-align: center;
+}
+.lbl {
+  margin: 12px 2px 0;
+  font-size: 12px;
+  color: var(--mu);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.opts.seg {
+  margin-top: 6px;
+}
+.chk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 2px 0;
+  font-size: 14px;
+}
+.chk input {
+  width: auto;
+  margin: 0;
+}
+.sbtn .sec {
+  flex: 1;
+  border: 1px solid var(--ln);
+  background: var(--card);
+  color: var(--tx);
+}
+.sbtn button:disabled {
+  opacity: 0.45;
+}

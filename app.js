@@ -97,7 +97,10 @@ const fmtM = (x) => {
 };
 const load = () => {
   try {
-    return JSON.parse(localStorage.getItem(KEY)) || {};
+    const d = JSON.parse(localStorage.getItem(KEY)) || {},
+      m = migrar(d);
+    MIGRADO = m !== d;
+    return m;
   } catch (e) {
     return {};
   }
@@ -259,6 +262,36 @@ const GO_GROUPS = ENTRIES.map((es, i) => ({
   list: es.filter((x) => !x.f),
 }));
 const GO_FORMS = ENTRIES.flatMap((es) => es.filter((x) => x.reg));
+/* Especies que en ciertos juegos solo existen en su forma regional (datos/solo-regional.js):
+   en esos juegos la especie base no se puede marcar y su casilla la ocupa la forma regional */
+const SOLO = {};
+(window.DATA.SOLO_REG || []).forEach(([b, region, gi]) => {
+  const r = REGIONAL.find((x) => x[0] === b && x[1] === region);
+  if (r) (SOLO[b] = SOLO[b] || []).push({ k: b + " " + r[2], games: gi.map((i) => GAMES[i]) });
+});
+/* Lo que ya tenías marcado de la especie base en esos juegos en realidad es la forma regional:
+   se pasa a ella (y si todo lo de la base era de esos juegos, también sus marcas). Es repetible. */
+const migrar = (d) => {
+  let r = d;
+  for (const b in SOLO)
+    for (const { k, games } of SOLO[b]) {
+      const x = r[b],
+        mover = x && x.games ? games.filter((g) => x.games.includes(g)) : [];
+      if (!mover.length) continue;
+      if (r === d) r = { ...d };
+      const y = { ...blank, ...(r[k] || {}) },
+        resto = x.games.filter((g) => !mover.includes(g));
+      y.games = [...new Set([...(y.games || []), ...mover])];
+      if (resto.length) r[b] = { ...x, games: resto };
+      else {
+        for (const f in x) if (f !== "games" && x[f] === true) y[f] = true;
+        delete r[b];
+      }
+      r[k] = y;
+    }
+  return r;
+};
+let MIGRADO = false; /* ¿al abrir hubo que corregir lo guardado? (para subirlo a la nube) */
 /* Marcas especiales y en qué Pokémon se pueden obtener */
 /* Ícono shiny: dos destellos de cuatro puntas, como en los juegos */
 const Shiny = () =>
@@ -347,6 +380,7 @@ const EK = {};
 ENTRIES.forEach((l) =>
   l.forEach((x) => {
     x.av = new Set((FAV[x.k] || AV[x.b] || []).map((i) => GAMES[i]));
+    if (!x.f && SOLO[x.b]) SOLO[x.b].forEach(({ games }) => games.forEach((g) => x.av.delete(g)));
     const m = M(x);
     x.can = {
       shiny: !SHINY_LOCK.has(x.b) && !SHINY_LOCK.has(x.k),
@@ -396,8 +430,10 @@ const gameSecs = (g) =>
         const b = BYSLUG[s];
         if (!b) return;
         seen.add(b);
+        const solo = (SOLO[b] || []).filter((o) => o.games.includes(g)).map((o) => o.k);
         [EK[b], ...(FORMS[b] || [])].forEach((x) => {
-          if (x.av.has(g)) rows.push({ ...x, dn: i + first });
+          if (x.av.has(g))
+            rows.push({ ...x, dn: i + first, slot: solo.includes(x.k) });
         });
       });
       out.push({ name, list: rows });
@@ -904,6 +940,7 @@ function App() {
   const [data, setData] = useState(load);
   const [go, setGo] = useState(() => loadMap(GKEY));
   const [items, setItems] = useState(() => loadMap(IKEY));
+  const [ex, setEx] = useState(null); /* ventana "Exportar PDF": null = cerrada */
   const [sec, setSec] = useState(() => {
     try {
       const v = localStorage.getItem(SKEY);
@@ -971,7 +1008,7 @@ function App() {
             r = {};
           for (const k in d) r[k] = { ...blank, ...d[k] };
           deNube.current = true;
-          setData(r);
+          setData(migrar(r));
           setGo(g);
           setItems(i);
         },
@@ -986,6 +1023,7 @@ function App() {
     } catch (e) {}
     if (primera.current) {
       primera.current = false;
+      if (MIGRADO && window.Sync) Sync.save(compose(data, go, items));
       return;
     }
     if (deNube.current) {
@@ -1070,7 +1108,7 @@ function App() {
             secs
               .filter((s) => !s.extra)
               .flatMap((s) => s.list)
-              .filter((x) => !x.f)
+              .filter((x) => !x.f || x.slot)
               .map((x) => [x.k, x]),
           ).values(),
         ]
@@ -1093,6 +1131,125 @@ function App() {
         : gm
           ? "Living Dex de " + gm
           : "Living Dex") + (fs ? " shiny" : "");
+  /* ---- Exportar a PDF: se parte de la Pokédex que estás viendo (juego, región elegida) ---- */
+  const abrirEx = () => {
+    if (window.ExportPDF) ExportPDF.cargar().catch(() => {});
+    setEx({ lista: fs ? "shiny" : "dex", incluir: "faltan", detalle: true, msg: "" });
+  };
+  const datosEx = (o) => {
+    const shiny = !esp && o.lista === "shiny",
+      tiene = (x) => (shiny ? !!(data[x.k] && data[x.k].shiny) : own(x.k)),
+      visto = new Set();
+    let grupos;
+    if (esp)
+      grupos = [
+        { nombre: dexName, items: srows.map((r) => ({ x: r.x, nombre: r.name, ok: son(r) })) },
+      ];
+    else {
+      const src = secs
+        ? secs
+            .filter((z) => !z.extra)
+            .map((z, i) => ({ nombre: z.name, i, lista: z.list.filter((x) => !x.f || x.slot) }))
+        : REGIONS.map((r, i) => ({ nombre: r.name, i, lista: cnt[i] }));
+      grupos = src
+        .filter((g) => reg < 0 || g.i === reg)
+        .map((g) => ({
+          nombre: g.nombre,
+          items: g.lista
+            .filter((x) => (!shiny || x.can.shiny) && !visto.has(x.k) && visto.add(x.k))
+            .map((x) => ({ x, nombre: label(x, pr.forms), ok: tiene(x), dn: x.dn })),
+        }))
+        .filter((g) => g.items.length);
+    }
+    const quiere = (i) => o.incluir === "todos" || (o.incluir === "tengo") === i.ok;
+    const tot = grupos.reduce((n, g) => n + g.items.length, 0),
+      ten = grupos.reduce((n, g) => n + g.items.filter((i) => i.ok).length, 0),
+      n = grupos.reduce((m, g) => m + g.items.filter(quiere).length, 0);
+    const cosa = shiny ? "shiny" : esp ? "" : "Pokémon",
+      cuenta = n + (cosa ? " " + cosa : "");
+    const titulo =
+      o.incluir === "faltan" ? "Me faltan " + cuenta : o.incluir === "tengo" ? "Tengo " + cuenta : cuenta;
+    const subtitulo = [
+      dexName.replace(/ shiny$/, ""),
+      shiny ? "Shiny" : "",
+      reg >= 0 && grupos[0] ? grupos[0].nombre : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const spec = {
+      titulo,
+      subtitulo,
+      fecha: new Date().toLocaleDateString("es-CL", { day: "numeric", month: "short", year: "numeric" }),
+      conDetalle: o.detalle,
+      resumen: {
+        tengo: ten,
+        total: tot,
+        grupos: grupos.map((g) => ({
+          nombre: g.nombre,
+          tengo: g.items.filter((i) => i.ok).length,
+          total: g.items.length,
+        })),
+      },
+      grupos: grupos.map((g) => {
+        const f = g.items.filter(quiere),
+          t = g.items.filter((i) => i.ok).length;
+        return {
+          nombre: g.nombre,
+          nota:
+            o.incluir === "faltan"
+              ? f.length + " faltan"
+              : o.incluir === "tengo"
+                ? f.length + " tengo"
+                : t + " / " + g.items.length,
+          filas: f.map((i) => {
+            const x = i.x,
+              e = data[x.k],
+              marcas = e
+                ? [e.shiny && "Shiny", e.alpha && "Alfa", e.mega && "Mega", e.gmax && "Gigamax", e.primal && "Primigenio"]
+                    .filter(Boolean)
+                    .join(", ")
+                : "",
+              juegos = [...x.av].sort(GSORT.new);
+            return {
+              num: "#" + String(i.dn != null ? i.dn : NUM[x.b]).padStart(i.dn != null ? 3 : 4, "0"),
+              nombre: i.nombre,
+              ok: i.ok,
+              ...(i.ok
+                ? { pre: e && e.games.length ? "Capturado en" : "", lista: e ? gs(e.games) : [], post: marcas }
+                : juegos.length
+                  ? { pre: "Se consigue en", lista: juegos }
+                  : { detalle: "Solo por evento o transferencia" }),
+            };
+          }),
+        };
+      }),
+    };
+    return { spec, n, tot, ten };
+  };
+  const crearEx = async (compartir) => {
+    try {
+      if (!window.ExportPDF) throw new Error("Falta pdf.js");
+      if (!window.jspdf) await ExportPDF.cargar();
+      const r = ExportPDF.crear(datosEx(ex).spec),
+        blob = r.blob();
+      const res = compartir
+        ? await ExportPDF.compartir(blob, r.nombre)
+        : (ExportPDF.descargar(blob, r.nombre), "descargado");
+      setEx((v) =>
+        v && {
+          ...v,
+          msg:
+            res === "cancelado"
+              ? ""
+              : res === "compartido"
+                ? "Listo, PDF compartido."
+                : "Listo: se descargó " + r.nombre + (r.paginas > 1 ? " (" + r.paginas + " páginas largas)." : "."),
+        },
+      );
+    } catch (err) {
+      setEx((v) => v && { ...v, msg: "No se pudo crear el PDF: " + (err && err.message ? err.message : err) });
+    }
+  };
   const lleno = total > 0 && owned === total;
   const prev = useRef({ id: dexId, lleno });
   useEffect(() => {
@@ -1113,7 +1270,7 @@ function App() {
         ? (a, b) => b.o - a.o
         : (a, b) => a.o - b.o;
   const pass = (x) =>
-    (pr.forms || !x.f || fc === "reg") &&
+    (pr.forms || !x.f || x.slot || fc === "reg") &&
     passF(x, fc, ft) &&
     (!nq || (pr.forms ? x.n1 : x.n0).includes(nq)) &&
     (!fm || (fs ? x.can.shiny && !got(x) : !own(x.k)));
@@ -1130,7 +1287,7 @@ function App() {
         return {
           r: { name: s.name },
           i,
-          all: s.list.filter((x) => !x.f),
+          all: s.list.filter((x) => !x.f || x.slot),
           extra: s.extra,
           n: l.length,
           list: s.extra && !pr.ox ? [] : sl,
@@ -1163,7 +1320,7 @@ function App() {
           {
             r: { name: k ? "Peso" : "Altura" },
             i: -1,
-            all: list.filter((x) => !x.f),
+            all: list.filter((x) => !x.f || x.slot),
             list,
           },
         ]
@@ -1177,7 +1334,7 @@ function App() {
         : [
             ...new Set(
               (secs ? secs.flatMap((s) => s.list) : ENTRIES.flat().filter(inG))
-                .filter((x) => pr.forms || !x.f)
+                .filter((x) => pr.forms || !x.f || x.slot)
                 .map((x) => label(x, pr.forms)),
             ),
           ],
@@ -1367,7 +1524,13 @@ function App() {
               (fs ? " · shiny" : "")}</span
         ><span
           >${owned} / ${total} ·
-          ${total ? ((owned / total) * 100).toFixed(1) : 0} %</span
+          ${total ? ((owned / total) * 100).toFixed(1) : 0} %<button
+            class="pdfb"
+            aria-label="Exportar a PDF"
+            onClick=${abrirEx}
+          >
+            PDF
+          </button></span
         >
       </div>
       <div class="bar">
@@ -1702,7 +1865,10 @@ function App() {
                             ev.stopPropagation();
                             sm ? togglePick(n) : (setLt(null), setSel(n));
                           }}
-                          ><${Sprite} key=${x.s} name=${n} src=${srcs(x)}
+                          ><${Sprite}
+                            key=${x.s + (e0.shiny ? "-s" : "")}
+                            name=${n}
+                            src=${urls([x.s], e0)}
                         /></span>
                         <div class="nm">
                           <b class=${o ? "" : "mu"}
@@ -1825,6 +1991,66 @@ function App() {
           gm=${gm}
           lt=${lt}
         />`
+      : null}
+    ${ex
+      ? (() => {
+          const d = datosEx(ex),
+            op = (campo, lista) =>
+              html`<div class="opts seg">
+                ${lista.map(
+                  ([k, t]) =>
+                    html`<button
+                      key=${k}
+                      class=${ex[campo] === k ? "on" : ""}
+                      onClick=${() => setEx({ ...ex, [campo]: k, msg: "" })}
+                    >
+                      ${t}
+                    </button>`,
+                )}
+              </div>`;
+          return html`<div class="ov" onClick=${() => setEx(null)}>
+            <div class="sh" onClick=${(ev) => ev.stopPropagation()}>
+              <h3 class="exh">Exportar PDF</h3>
+              ${esp
+                ? null
+                : html`<p class="lbl">Lista</p>
+                    ${op("lista", [
+                      ["dex", "Living Dex"],
+                      ["shiny", "Shiny"],
+                    ])}`}
+              <p class="lbl">Incluir</p>
+              ${op("incluir", [
+                ["faltan", "Me faltan"],
+                ["tengo", "Los tengo"],
+                ["todos", "Todos"],
+              ])}
+              <label class="chk">
+                <input
+                  type="checkbox"
+                  checked=${ex.detalle}
+                  onChange=${(e) => setEx({ ...ex, detalle: e.target.checked, msg: "" })}
+                />
+                Incluir en qué juegos se consigue o dónde lo capturé
+              </label>
+              <p class="hint">
+                <b>${d.spec.titulo}</b><br />${d.spec.subtitulo} · ${d.ten} de ${d.tot} tenidos. Cada uno lleva un
+                círculo: vacío si falta, lleno si lo tienes.
+              </p>
+              ${ex.msg ? html`<p class="hint">${ex.msg}</p>` : null}
+              <div class="sbtn">
+                <button class="ok" disabled=${!d.n} onClick=${() => crearEx(true)}>
+                  Compartir PDF
+                </button>
+                <button class="sec" disabled=${!d.n} onClick=${() => crearEx(false)}>
+                  Descargar
+                </button>
+              </div>
+              <div class="sbtn">
+                <button class="sec" onClick=${() => setEx(null)}>Cerrar</button>
+              </div>
+            </div>
+          </div>`;
+        })()
       : null}
   </div>`;
 }
